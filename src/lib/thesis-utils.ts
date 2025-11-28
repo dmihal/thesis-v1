@@ -22,3 +22,12 @@ export function mergeThesesFromResponse(
 
   return [...updated, ...newOnes];
 }
+
+export function replaceThesis(
+  current: Thesis[],
+  updated: Thesis,
+): Thesis[] {
+  return current.map((thesis) =>
+    thesis.id === updated.id ? updated : thesis,
+  );
+}

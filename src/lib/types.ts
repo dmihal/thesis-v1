@@ -50,3 +50,13 @@ export type AnnotateResponse =
 export type ApiError = {
   error: string;
 };
+
+export type NudgeRequest = {
+  thesis: number;
+  feedback: string;
+};
+
+export type NudgeResponse = {
+  success: true;
+  updatedThesis: Thesis;
+};

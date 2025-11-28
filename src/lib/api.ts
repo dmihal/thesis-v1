@@ -5,6 +5,8 @@ import {
   GetFeedResponse,
   GetThesesResponse,
   NewsItem,
+  NudgeRequest,
+  NudgeResponse,
   Thesis,
 } from "./types";
 
@@ -41,6 +43,22 @@ export async function annotateStory(
   const json = assertNoError<AnnotateResponse>(await res.json());
   if (!("success" in json) || json.success !== true) {
     throw new Error("Annotation failed");
+  }
+  return json;
+}
+
+export async function nudgeThesis(
+  payload: NudgeRequest,
+): Promise<NudgeResponse> {
+  const res = await fetch(`${BASE_URL}/thesis/nudge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const json = assertNoError<NudgeResponse>(await res.json());
+  if (!("success" in json) || json.success !== true) {
+    throw new Error("Feedback failed");
   }
   return json;
 }

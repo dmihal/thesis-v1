@@ -24,6 +24,7 @@ Build a **single-page**, **public** Next.js frontend for the "Thesis" app.
 
     -   Dismiss/archive a story via backend
 
+    -   Give feedback on an existing thesis to update it
 -   No authentication in this version.
 
 -   Knowledge graph UI is explicitly out of scope for v1.
@@ -51,6 +52,7 @@ The backend API is defined in `api-doc.md`. This spec describes how the frontend
 
         -   `/thesis/theses` (theses)
 
+        -   Supports posting feedback to `/thesis/nudge` to update a thesis
     -   Fetch can be client-side for simplicity.
 
 * * * * *
@@ -142,6 +144,11 @@ Endpoints that the frontend must use:
 
         -   Archive/dismiss
 
+4.  `POST /thesis/nudge`
+
+    -   Used for:
+
+        -   Send feedback on a thesis and receive an updated thesis
 ### 5.1 Fetch Feed
 
 -   On page load, call `GET /thesis/feed`.
@@ -447,7 +454,19 @@ const [thesesError, setThesesError] = useState<string | null>(null);`
 
     -   Optionally, if backend does not return full new state, you can re-fetch `/thesis/theses` after a successful annotate call.
 
-### 7.3 On Dismiss / Archive
+### 7.3 On Thesis Feedback / Update
+
+-   For `POST /thesis/nudge` with `{ thesis, feedback }`:
+
+    -   On success:
+
+        -   Replace the matching thesis in `theses` state with `updatedThesis`.
+
+    -   On error:
+
+        -   Show inline error on the thesis card and do not change state.
+
+### 7.4 On Dismiss / Archive
 
 -   For `POST /thesis/annotate` with `{story, type: "archive"}`:
 

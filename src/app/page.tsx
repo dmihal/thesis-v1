@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { annotateStory, fetchFeed, fetchTheses } from "@/lib/api";
-import { mergeThesesFromResponse } from "@/lib/thesis-utils";
+import { annotateStory, fetchFeed, fetchTheses, nudgeThesis } from "@/lib/api";
+import { mergeThesesFromResponse, replaceThesis } from "@/lib/thesis-utils";
 import { AnnotateResponse, NewsItem, Thesis } from "@/lib/types";
 
 type ActionState = {
@@ -282,9 +282,36 @@ function FeedCard({
   );
 }
 
-function ThesisCard({ thesis }: { thesis: Thesis }) {
+function ThesisCard({
+  thesis,
+  onNudge,
+}: {
+  thesis: Thesis;
+  onNudge: (thesisId: number, feedback: string) => Promise<Thesis>;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [showFeedback, setShowFeedback] = useState(false);
   const isLong = (thesis.body || "").length > 200;
+
+  const handleSubmit = async () => {
+    if (!feedback.trim()) return;
+    setIsSubmitting(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onNudge(thesis.id, feedback);
+      setMessage("Feedback sent");
+      setFeedback("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send feedback");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
   return (
     <article className="rounded-3xl border border-slate-100 bg-white px-5 py-4 shadow-sm ring-1 ring-slate-100">
       <div className="flex items-center justify-between gap-2">
@@ -307,6 +334,53 @@ function ThesisCard({ thesis }: { thesis: Thesis }) {
       >
         {thesis.body}
       </p>
+
+      <div className="mt-3 flex items-center gap-3">
+        <button
+          className="text-sm font-semibold text-emerald-700 transition hover:text-emerald-800 disabled:text-slate-400"
+          onClick={() => setShowFeedback((prev) => !prev)}
+          disabled={isSubmitting}
+        >
+          {showFeedback ? "Close update" : "Update"}
+        </button>
+        {message ? (
+          <span className="text-sm font-medium text-emerald-700">{message}</span>
+        ) : null}
+        {error ? (
+          <span className="text-sm font-medium text-rose-700">{error}</span>
+        ) : null}
+      </div>
+
+      {showFeedback ? (
+        <div className="mt-3 space-y-2 rounded-2xl border border-slate-100 bg-slate-50/80 p-3">
+          <div className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
+            Suggest an update
+          </div>
+          <textarea
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200"
+            rows={3}
+            placeholder="Share feedback to refine this thesis..."
+            value={feedback}
+            onChange={(e) => setFeedback(e.target.value)}
+          />
+          <div className="flex items-center gap-2">
+            <button
+              className="inline-flex items-center justify-center rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+              onClick={handleSubmit}
+              disabled={isSubmitting || !feedback.trim()}
+            >
+              {isSubmitting ? "Sending..." : "Send feedback"}
+            </button>
+            <button
+              className="text-sm font-semibold text-slate-500 hover:text-slate-700"
+              onClick={() => setShowFeedback(false)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -427,6 +501,15 @@ export default function Home() {
     setFeed((prev) => prev.filter((item) => item.id !== story));
   }, []);
 
+  const handleNudge = useCallback(
+    async (thesisId: number, feedback: string) => {
+      const resp = await nudgeThesis({ thesis: thesisId, feedback });
+      setTheses((prev) => replaceThesis(prev, resp.updatedThesis));
+      return resp.updatedThesis;
+    },
+    [],
+  );
+
   const feedContent = useMemo(() => {
     if (isLoadingFeed) return <LoadingBlock />;
     if (feedError) return <ErrorState message={feedError} onRetry={loadFeed} />;
@@ -474,11 +557,11 @@ export default function Home() {
     return (
       <div className="space-y-3">
         {theses.map((thesis) => (
-          <ThesisCard key={thesis.id} thesis={thesis} />
+          <ThesisCard key={thesis.id} thesis={thesis} onNudge={handleNudge} />
         ))}
       </div>
     );
-  }, [isLoadingTheses, thesesError, loadTheses, theses]);
+  }, [handleNudge, isLoadingTheses, thesesError, loadTheses, theses]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50 to-white text-slate-900">

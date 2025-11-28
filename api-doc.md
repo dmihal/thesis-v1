@@ -38,6 +38,64 @@ type Thesis = {
 
 * * * * *
 
+4\. Nudge/update an existing thesis with feedback
+-------------------------------------------------
+
+### `POST /thesis/nudge`
+
+Send user feedback on an existing thesis to get an updated version of that thesis.
+
+**Request**
+
+- Method: `POST`
+- URL: `https://app.agentblocks.space/webhook/thesis/nudge`
+- Headers: `Content-Type: application/json`
+- Body:
+
+`{
+  "thesis": 1,
+  "feedback": "Make this more concrete and focus on regulatory risk for stablecoins in the US."
+}`
+
+Type:
+
+`type NudgeRequest = {
+  thesis: number;   // Thesis.id
+  feedback: string; // user's feedback on that thesis
+};`
+
+**Success response**
+
+`{
+  "success": true,
+  "updatedThesis": {
+    "id": 1,
+    "body": "Rewritten thesis incorporating the user's feedback..."
+    // ...other fields
+  }
+}`
+
+Type:
+
+`type NudgeResponse = {
+  success: true;
+  updatedThesis: Thesis;
+};`
+
+**Error response**
+
+Same pattern as other endpoints:
+
+`{ "error": "Missing thesis" }`
+
+`{ "error": "Thesis not found" }`
+
+Type:
+
+`type NudgeError = ApiError;`
+
+* * * * *
+
 1\. Get news feed
 -----------------
 
