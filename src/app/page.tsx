@@ -79,11 +79,14 @@ function FeedCard({
   onAnnotate: (story: number, annotation: string) => Promise<void>;
   onDismiss: (story: number) => Promise<void>;
 }) {
-  const [annotation, setAnnotation] = useState("");
+  const initialAnnotation = item.annotation?.annotation || "";
+  const [annotation, setAnnotation] = useState(initialAnnotation);
+  const [visibleAnnotation, setVisibleAnnotation] = useState(initialAnnotation);
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const [showAnnotate, setShowAnnotate] = useState(false);
+  const [showLongContext, setShowLongContext] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -91,6 +94,12 @@ function FeedCard({
     if (actionState?.error) setError(actionState.error);
     if (actionState?.message) setMessage(actionState.message);
   }, [actionState]);
+
+  useEffect(() => {
+    const nextAnnotation = item.annotation?.annotation || "";
+    setAnnotation(nextAnnotation);
+    setVisibleAnnotation(nextAnnotation);
+  }, [item.annotation?.annotation, item.id]);
 
   const isBusy = isAdding || isAnnotating || isDismissing;
 
@@ -115,8 +124,9 @@ function FeedCard({
     try {
       await onAnnotate(item.id, annotation);
       setMessage("Annotation saved");
+      setVisibleAnnotation(annotation);
       setShowAnnotate(false);
-      setAnnotation("");
+      setAnnotation(annotation);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to annotate");
     } finally {
@@ -141,18 +151,15 @@ function FeedCard({
     (item as { published_at?: string }).published_at,
   );
 
-  const title = item.title || item.headline || "Untitled story";
+  const title = item.title || item.headline || `Story #${item.id}`;
 
   return (
     <article className="relative rounded-3xl border border-slate-100 bg-white px-5 py-4 shadow-sm ring-1 ring-slate-100 transition hover:-translate-y-[1px] hover:shadow-md">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-        {item.sources?.length ? (
-          <div className="font-semibold text-slate-700">
-            {item.sources.join(", ")}
-          </div>
-        ) : null}
-        {publishedLabel ? <div className="text-slate-500">{publishedLabel}</div> : null}
-      </div>
+      {publishedLabel ? (
+        <div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
+          {publishedLabel}
+        </div>
+      ) : null}
 
       <div className="mt-2">
         <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
@@ -173,6 +180,27 @@ function FeedCard({
         ) : null}
       </div>
 
+      {(item.short_context || item.long_context) && (
+        <div className="mt-3 rounded-2xl border border-slate-100 bg-slate-50/60 px-3 py-3">
+          <div className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
+            Context
+          </div>
+          <p className="mt-1 text-sm leading-relaxed text-slate-700">
+            {showLongContext && item.long_context
+              ? item.long_context
+              : item.short_context || item.summary || "No context available."}
+          </p>
+          {item.long_context ? (
+            <button
+              className="mt-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+              onClick={() => setShowLongContext((prev) => !prev)}
+            >
+              {showLongContext ? "Hide long context" : "Show long context"}
+            </button>
+          ) : null}
+        </div>
+      )}
+
       {(item.tokens?.length || item.feed_categories?.length) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {item.feed_categories?.map((cat) => (
@@ -184,8 +212,8 @@ function FeedCard({
         </div>
       )}
 
-      {item.annotation?.annotation ? (
-        <ExistingAnnotation text={item.annotation.annotation} />
+      {visibleAnnotation ? (
+        <ExistingAnnotation text={visibleAnnotation} />
       ) : null}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -201,7 +229,7 @@ function FeedCard({
           onClick={() => setShowAnnotate((prev) => !prev)}
           disabled={isBusy}
         >
-          Annotate
+          {visibleAnnotation ? "Edit annotation" : "Annotate"}
         </button>
         <button
           className="ml-auto inline-flex items-center justify-center rounded-full border border-transparent px-3 py-2 text-xs font-semibold text-slate-500 transition hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300"
@@ -227,7 +255,11 @@ function FeedCard({
               onClick={handleAnnotate}
               disabled={isBusy || !annotation.trim()}
             >
-              {isAnnotating ? "Saving..." : "Save annotation"}
+              {isAnnotating
+                ? "Saving..."
+                : visibleAnnotation
+                  ? "Update annotation"
+                  : "Save annotation"}
             </button>
             <button
               className="text-sm font-semibold text-slate-500 hover:text-slate-700"

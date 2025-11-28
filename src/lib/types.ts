@@ -11,6 +11,8 @@ export type NewsItem = {
   title?: string;
   headline?: string;
   summary?: string;
+  short_context?: string;
+  long_context?: string;
   url?: string;
   published_at?: string;
   annotation?: NewsAnnotation | null;
