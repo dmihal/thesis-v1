@@ -1,0 +1,485 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { annotateStory, fetchFeed, fetchTheses } from "@/lib/api";
+import { mergeThesesFromResponse } from "@/lib/thesis-utils";
+import { AnnotateResponse, NewsItem, Thesis } from "@/lib/types";
+
+type ActionState = {
+  adding?: boolean;
+  annotating?: boolean;
+  dismissing?: boolean;
+  message?: string;
+  error?: string;
+};
+
+function formatPublishedAt(published?: string) {
+  if (!published) return null;
+  const date = new Date(published);
+  if (Number.isNaN(date.valueOf())) return null;
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function Chip({ label }: { label: string }) {
+  return (
+    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+      {label}
+    </span>
+  );
+}
+
+function ColumnShell({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex h-full flex-col overflow-hidden rounded-3xl bg-white/80 shadow-xl ring-1 ring-slate-200 backdrop-blur">
+      <header className="border-b border-slate-100 px-6 py-4">
+        <p className="text-sm font-semibold uppercase tracking-[0.14em] text-emerald-700">
+          {title}
+        </p>
+        <p className="mt-1 text-sm text-slate-600">{description}</p>
+      </header>
+      <div className="flex-1 overflow-y-auto px-6 py-4">{children}</div>
+    </section>
+  );
+}
+
+function ExistingAnnotation({ text }: { text: string }) {
+  return (
+    <div className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+      <div className="text-xs font-semibold uppercase tracking-[0.08em] text-emerald-700">
+        Existing annotation
+      </div>
+      <p className="mt-1 leading-relaxed">{text}</p>
+    </div>
+  );
+}
+
+function FeedCard({
+  item,
+  actionState,
+  onAdd,
+  onAnnotate,
+  onDismiss,
+}: {
+  item: NewsItem;
+  actionState?: ActionState;
+  onAdd: (story: number) => Promise<void>;
+  onAnnotate: (story: number, annotation: string) => Promise<void>;
+  onDismiss: (story: number) => Promise<void>;
+}) {
+  const [annotation, setAnnotation] = useState("");
+  const [isAnnotating, setIsAnnotating] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+  const [isDismissing, setIsDismissing] = useState(false);
+  const [showAnnotate, setShowAnnotate] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (actionState?.error) setError(actionState.error);
+    if (actionState?.message) setMessage(actionState.message);
+  }, [actionState]);
+
+  const isBusy = isAdding || isAnnotating || isDismissing;
+
+  const handleAdd = async () => {
+    setIsAdding(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onAdd(item.id);
+      setMessage("Added to theses");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add");
+    } finally {
+      setIsAdding(false);
+    }
+  };
+
+  const handleAnnotate = async () => {
+    setIsAnnotating(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onAnnotate(item.id, annotation);
+      setMessage("Annotation saved");
+      setShowAnnotate(false);
+      setAnnotation("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to annotate");
+    } finally {
+      setIsAnnotating(false);
+    }
+  };
+
+  const handleDismiss = async () => {
+    setIsDismissing(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onDismiss(item.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not dismiss");
+    } finally {
+      setIsDismissing(false);
+    }
+  };
+
+  const publishedLabel = formatPublishedAt(
+    (item as { published_at?: string }).published_at,
+  );
+
+  const title = item.title || item.headline || "Untitled story";
+
+  return (
+    <article className="relative rounded-3xl border border-slate-100 bg-white px-5 py-4 shadow-sm ring-1 ring-slate-100 transition hover:-translate-y-[1px] hover:shadow-md">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        {item.sources?.length ? (
+          <div className="font-semibold text-slate-700">
+            {item.sources.join(", ")}
+          </div>
+        ) : null}
+        {publishedLabel ? <div className="text-slate-500">{publishedLabel}</div> : null}
+      </div>
+
+      <div className="mt-2">
+        <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
+        {item.summary ? (
+          <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-slate-600">
+            {item.summary}
+          </p>
+        ) : null}
+        {item.url ? (
+          <a
+            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-800"
+            href={item.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open story ↗
+          </a>
+        ) : null}
+      </div>
+
+      {(item.tokens?.length || item.feed_categories?.length) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {item.feed_categories?.map((cat) => (
+            <Chip key={`cat-${cat}`} label={cat} />
+          ))}
+          {item.tokens?.map((token) => (
+            <Chip key={`token-${token}`} label={token} />
+          ))}
+        </div>
+      )}
+
+      {item.annotation?.annotation ? (
+        <ExistingAnnotation text={item.annotation.annotation} />
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          className="inline-flex items-center justify-center rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+          onClick={handleAdd}
+          disabled={isBusy}
+        >
+          {isAdding ? "Adding..." : "Add to theses"}
+        </button>
+        <button
+          className="inline-flex items-center justify-center rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-400"
+          onClick={() => setShowAnnotate((prev) => !prev)}
+          disabled={isBusy}
+        >
+          Annotate
+        </button>
+        <button
+          className="ml-auto inline-flex items-center justify-center rounded-full border border-transparent px-3 py-2 text-xs font-semibold text-slate-500 transition hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300"
+          onClick={handleDismiss}
+          disabled={isBusy}
+        >
+          {isDismissing ? "Dismissing..." : "Dismiss"}
+        </button>
+      </div>
+
+      {showAnnotate ? (
+        <div className="mt-3 space-y-2 rounded-2xl border border-slate-100 bg-slate-50/60 p-3">
+          <textarea
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200"
+            rows={3}
+            placeholder="Capture your take..."
+            value={annotation}
+            onChange={(e) => setAnnotation(e.target.value)}
+          />
+          <div className="flex items-center gap-2">
+            <button
+              className="inline-flex items-center justify-center rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+              onClick={handleAnnotate}
+              disabled={isBusy || !annotation.trim()}
+            >
+              {isAnnotating ? "Saving..." : "Save annotation"}
+            </button>
+            <button
+              className="text-sm font-semibold text-slate-500 hover:text-slate-700"
+              onClick={() => setShowAnnotate(false)}
+              disabled={isBusy}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {message ? (
+        <p className="mt-3 text-sm font-medium text-emerald-700">{message}</p>
+      ) : null}
+      {error ? (
+        <p className="mt-3 text-sm font-medium text-rose-700">{error}</p>
+      ) : null}
+    </article>
+  );
+}
+
+function ThesisCard({ thesis }: { thesis: Thesis }) {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = (thesis.body || "").length > 200;
+  return (
+    <article className="rounded-3xl border border-slate-100 bg-white px-5 py-4 shadow-sm ring-1 ring-slate-100">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
+          Thesis #{thesis.id}
+        </span>
+        {isLong ? (
+          <button
+            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? "Show less" : "Show more"}
+          </button>
+        ) : null}
+      </div>
+      <p
+        className={`mt-2 text-sm leading-relaxed text-slate-800 ${
+          !expanded && isLong ? "line-clamp-4" : ""
+        }`}
+      >
+        {thesis.body}
+      </p>
+    </article>
+  );
+}
+
+function EmptyState({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className="flex flex-col items-start gap-1 rounded-3xl border border-dashed border-slate-200 bg-white/60 px-4 py-5 text-left">
+      <p className="text-base font-semibold text-slate-800">{title}</p>
+      <p className="text-sm text-slate-600">{detail}</p>
+    </div>
+  );
+}
+
+function ErrorState({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between rounded-3xl border border-rose-100 bg-rose-50 px-4 py-3">
+      <div>
+        <p className="text-sm font-semibold text-rose-800">Unable to load</p>
+        <p className="text-sm text-rose-700">{message}</p>
+      </div>
+      <button
+        className="rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+        onClick={onRetry}
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function LoadingBlock({ count = 3 }: { count?: number }) {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="h-24 animate-pulse rounded-3xl bg-slate-100/80"
+        />
+      ))}
+    </div>
+  );
+}
+
+export default function Home() {
+  const [feed, setFeed] = useState<NewsItem[]>([]);
+  const [theses, setTheses] = useState<Thesis[]>([]);
+  const [isLoadingFeed, setIsLoadingFeed] = useState(false);
+  const [isLoadingTheses, setIsLoadingTheses] = useState(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [thesesError, setThesesError] = useState<string | null>(null);
+
+  const loadFeed = useCallback(async () => {
+    setIsLoadingFeed(true);
+    setFeedError(null);
+    try {
+      const data = await fetchFeed();
+      setFeed(data);
+    } catch (err) {
+      setFeedError(
+        err instanceof Error ? err.message : "Unable to load feed right now.",
+      );
+    } finally {
+      setIsLoadingFeed(false);
+    }
+  }, []);
+
+  const loadTheses = useCallback(async () => {
+    setIsLoadingTheses(true);
+    setThesesError(null);
+    try {
+      const data = await fetchTheses();
+      setTheses(data);
+    } catch (err) {
+      setThesesError(
+        err instanceof Error ? err.message : "Unable to load theses right now.",
+      );
+    } finally {
+      setIsLoadingTheses(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFeed();
+    loadTheses();
+  }, [loadFeed, loadTheses]);
+
+  const applyThesisUpdate = useCallback(
+    (response: AnnotateResponse) => {
+      setTheses((prev) => mergeThesesFromResponse(prev, response));
+    },
+    [setTheses],
+  );
+
+  const handleAnnotate = useCallback(
+    async (story: number, annotation: string) => {
+      const resp = await annotateStory({ story, annotation });
+      applyThesisUpdate(resp);
+    },
+    [applyThesisUpdate],
+  );
+
+  const handleAdd = useCallback(
+    async (story: number) => {
+      const resp = await annotateStory({ story, annotation: "" });
+      applyThesisUpdate(resp);
+    },
+    [applyThesisUpdate],
+  );
+
+  const handleDismiss = useCallback(async (story: number) => {
+    await annotateStory({ story, type: "archive" });
+    setFeed((prev) => prev.filter((item) => item.id !== story));
+  }, []);
+
+  const feedContent = useMemo(() => {
+    if (isLoadingFeed) return <LoadingBlock />;
+    if (feedError) return <ErrorState message={feedError} onRetry={loadFeed} />;
+    if (!feed.length)
+      return (
+        <EmptyState
+          title="No stories available."
+          detail="When new items arrive, they will show up here."
+        />
+      );
+    return (
+      <div className="space-y-4">
+        {feed.map((item) => (
+          <FeedCard
+            key={item.id}
+            item={item}
+            onAdd={handleAdd}
+            onAnnotate={handleAnnotate}
+            onDismiss={handleDismiss}
+          />
+        ))}
+      </div>
+    );
+  }, [
+    feed,
+    feedError,
+    handleAdd,
+    handleAnnotate,
+    handleDismiss,
+    isLoadingFeed,
+    loadFeed,
+  ]);
+
+  const thesesContent = useMemo(() => {
+    if (isLoadingTheses) return <LoadingBlock count={2} />;
+    if (thesesError)
+      return <ErrorState message={thesesError} onRetry={loadTheses} />;
+    if (!theses.length)
+      return (
+        <EmptyState
+          title="No theses yet."
+          detail="Add or annotate a story to generate your first thesis."
+        />
+      );
+    return (
+      <div className="space-y-3">
+        {theses.map((thesis) => (
+          <ThesisCard key={thesis.id} thesis={thesis} />
+        ))}
+      </div>
+    );
+  }, [isLoadingTheses, thesesError, loadTheses, theses]);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50 to-white text-slate-900">
+      <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 px-4 py-8 md:px-10 md:py-12">
+        <header className="rounded-3xl bg-white/80 p-6 shadow-sm ring-1 ring-slate-200 backdrop-blur">
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-emerald-700">
+            Thesis
+          </p>
+          <div className="mt-1 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+            <h1 className="text-3xl font-semibold text-slate-900 md:text-4xl">
+              Turn your news stream into living theses.
+            </h1>
+            <p className="text-sm text-slate-600">
+              Browse stories, capture your take, and keep theses updated.
+            </p>
+          </div>
+        </header>
+
+        <div className="grid flex-1 gap-6 md:grid-cols-[1.6fr_1fr]">
+          <ColumnShell
+            title="News Feed"
+            description="Recent stories from the ingest pipeline."
+          >
+            {feedContent}
+          </ColumnShell>
+          <ColumnShell
+            title="Theses"
+            description="AI-generated theses updated as you work with stories."
+          >
+            {thesesContent}
+          </ColumnShell>
+        </div>
+      </div>
+    </div>
+  );
+}
