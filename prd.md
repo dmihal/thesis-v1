@@ -25,6 +25,8 @@ Build a **single-page**, **public** Next.js frontend for the "Thesis" app.
     -   Dismiss/archive a story via backend
 
     -   Give feedback on an existing thesis to update it
+
+    -   Chat with the assistant in-page
 -   No authentication in this version.
 
 -   Knowledge graph UI is explicitly out of scope for v1.
@@ -53,6 +55,8 @@ The backend API is defined in `api-doc.md`. This spec describes how the frontend
         -   `/thesis/theses` (theses)
 
         -   Supports posting feedback to `/thesis/nudge` to update a thesis
+
+        -   Supports chat via `/webhook/chat`
     -   Fetch can be client-side for simplicity.
 
 * * * * *
@@ -149,6 +153,12 @@ Endpoints that the frontend must use:
     -   Used for:
 
         -   Send feedback on a thesis and receive an updated thesis
+
+5.  `POST /webhook/chat`
+
+    -   Used for:
+
+        -   Send chat messages and receive assistant replies
 ### 5.1 Fetch Feed
 
 -   On page load, call `GET /thesis/feed`.
@@ -416,6 +426,26 @@ Actions (three buttons):
 
 * * * * *
 
+### 6.3 Bottom: Chat
+
+-   Layout: Section at the bottom of the page spanning the full content width with its own card.
+
+-   Components:
+
+    -   Chat history (scrollable). Each `ChatMessage` shows role label and message content.
+
+    -   Compose area: textarea + "Send" button.
+
+-   Behavior:
+
+    -   User types in compose and clicks "Send".
+
+    -   POST to `/webhook-test/chat` with previous messages and the new user message.
+
+    -   On success: render returned messages (assumed to include new assistant reply) and clear the input.
+
+    -   On error: show inline error and keep history unchanged.
+
 7\. State Management
 --------------------
 
@@ -426,7 +456,10 @@ const [theses, setTheses] = useState<Thesis[]>([]);
 const [isLoadingFeed, setIsLoadingFeed] = useState(false);
 const [isLoadingTheses, setIsLoadingTheses] = useState(false);
 const [feedError, setFeedError] = useState<string | null>(null);
-const [thesesError, setThesesError] = useState<string | null>(null);`
+const [thesesError, setThesesError] = useState<string | null>(null);
+const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+const [isSendingChat, setIsSendingChat] = useState(false);
+const [chatError, setChatError] = useState<string | null>(null);`
 
 ### 7.1 Initial Load
 
@@ -466,7 +499,23 @@ const [thesesError, setThesesError] = useState<string | null>(null);`
 
         -   Show inline error on the thesis card and do not change state.
 
-### 7.4 On Dismiss / Archive
+### 7.4 On Chat
+
+-   For `POST /webhook-test/chat` with `{ messages, message }`:
+
+    -   On send:
+
+        -   Append the user message locally for immediate feedback.
+
+    -   On success:
+
+        -   Replace `chatMessages` with the returned `messages` array (expected to include the assistant reply).
+
+    -   On error:
+
+        -   Keep existing history, surface an inline error, and allow re-send.
+
+### 7.5 On Dismiss / Archive
 
 -   For `POST /thesis/annotate` with `{story, type: "archive"}`:
 

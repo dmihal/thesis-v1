@@ -34,6 +34,12 @@ type Thesis = {
 
   // Other metadata columns may exist:
   [key: string]: any;
+};
+
+type ChatMessage = {
+  role: "user" | "assistant" | "system";
+  content: string;
+  created_at?: string;
 };`
 
 * * * * *
@@ -262,3 +268,63 @@ In practice, the client should check:
 -   If `error` is present → treat as failure.
 
 -   Else if `success === true` → check `updatedTheses` or `newTheses`.
+
+* * * * *
+
+5\. Chat with the assistant
+---------------------------
+
+### `POST /thesis/chat` (full URL: `https://app.agentblocks.space/webhook/chat`)
+
+Send the latest user message along with prior chat history and receive an assistant reply.
+
+**Request**
+
+-   Method: `POST`
+-   URL: `https://app.agentblocks.space/webhook/chat`
+-   Headers: `Content-Type: application/json`
+-   Body:
+
+`{
+  "messages": [
+    { "role": "user", "content": "Earlier message" },
+    { "role": "assistant", "content": "Earlier reply" }
+  ],
+  "message": "New user message text"
+}`
+
+Type:
+
+`type ChatRequest = {
+  messages: ChatMessage[]; // prior conversation
+  message: string;         // new user message to send
+};`
+
+**Success response**
+
+Backend echoes the conversation including the new assistant reply.
+
+`{
+  "success": true,
+  "messages": [
+    { "role": "user", "content": "Earlier message" },
+    { "role": "assistant", "content": "Earlier reply" },
+    { "role": "user", "content": "New user message text" },
+    { "role": "assistant", "content": "Assistant reply text" }
+  ]
+}`
+
+Type:
+
+`type ChatResponse = {
+  success: true;
+  messages: ChatMessage[];
+};`
+
+**Error response**
+
+`{ "error": "Missing message" }`
+
+`{ "error": "Backend unavailable" }`
+
+Type: `type ChatError = ApiError;`

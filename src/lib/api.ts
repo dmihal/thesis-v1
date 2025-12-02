@@ -2,6 +2,8 @@ import {
   AnnotateRequest,
   AnnotateResponse,
   ApiError,
+  ChatRequest,
+  ChatResponse,
   GetFeedResponse,
   GetThesesResponse,
   NewsItem,
@@ -11,6 +13,7 @@ import {
 } from "./types";
 
 const BASE_URL = "https://app.agentblocks.space/webhook";
+const CHAT_URL = "https://app.agentblocks.space/webhook/chat";
 
 function assertNoError<T extends object>(payload: T | ApiError): T {
   if ("error" in payload) {
@@ -59,6 +62,21 @@ export async function nudgeThesis(
   const json = assertNoError<NudgeResponse>(await res.json());
   if (!("success" in json) || json.success !== true) {
     throw new Error("Feedback failed");
+  }
+  return json;
+}
+
+export async function sendChatMessage(
+  payload: ChatRequest,
+): Promise<ChatResponse> {
+  const res = await fetch(CHAT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const json = assertNoError<ChatResponse>(await res.json());
+  if (!("success" in json) || json.success !== true) {
+    throw new Error("Chat failed");
   }
   return json;
 }

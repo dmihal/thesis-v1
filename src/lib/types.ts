@@ -60,3 +60,19 @@ export type NudgeResponse = {
   success: true;
   updatedThesis: Thesis;
 };
+
+export type ChatMessage = {
+  role: "user" | "assistant" | "system";
+  content: string;
+  created_at?: string;
+};
+
+export type ChatRequest = {
+  messages: ChatMessage[];
+  message: string;
+};
+
+export type ChatResponse = {
+  success: true;
+  messages: ChatMessage[];
+};

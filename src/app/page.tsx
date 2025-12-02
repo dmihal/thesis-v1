@@ -1,9 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { annotateStory, fetchFeed, fetchTheses, nudgeThesis } from "@/lib/api";
+import {
+  annotateStory,
+  fetchFeed,
+  fetchTheses,
+  nudgeThesis,
+  sendChatMessage,
+} from "@/lib/api";
 import { mergeThesesFromResponse, replaceThesis } from "@/lib/thesis-utils";
-import { AnnotateResponse, NewsItem, Thesis } from "@/lib/types";
+import { AnnotateResponse, ChatMessage, NewsItem, Thesis } from "@/lib/types";
 
 type ActionState = {
   adding?: boolean;
@@ -430,9 +436,43 @@ function LoadingBlock({ count = 3 }: { count?: number }) {
   );
 }
 
+function ChatMessageRow({ message }: { message: ChatMessage }) {
+  const isUser = message.role === "user";
+  const label =
+    message.role === "assistant"
+      ? "Assistant"
+      : message.role === "system"
+        ? "System"
+        : "You";
+
+  return (
+    <div className="flex items-start gap-3">
+      <div
+        className={`mt-1 h-7 w-7 shrink-0 rounded-full text-center text-xs font-semibold leading-7 ${
+          isUser ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
+        }`}
+      >
+        {label[0]}
+      </div>
+      <div>
+        <div className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+          {label}
+        </div>
+        <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-900">
+          {message.content}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   const [feed, setFeed] = useState<NewsItem[]>([]);
   const [theses, setTheses] = useState<Thesis[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [isSendingChat, setIsSendingChat] = useState(false);
   const [isLoadingFeed, setIsLoadingFeed] = useState(false);
   const [isLoadingTheses, setIsLoadingTheses] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
@@ -509,6 +549,37 @@ export default function Home() {
     },
     [],
   );
+
+  const handleSendChat = useCallback(async () => {
+    if (!chatInput.trim()) return;
+    const userMessage: ChatMessage = {
+      role: "user",
+      content: chatInput.trim(),
+    };
+
+    const priorMessages = chatMessages;
+    const optimisticHistory = [...priorMessages, userMessage];
+
+    setChatMessages(optimisticHistory);
+    setChatInput("");
+    setChatError(null);
+    setIsSendingChat(true);
+
+    try {
+      const resp = await sendChatMessage({
+        messages: priorMessages,
+        message: userMessage.content,
+      });
+      setChatMessages(resp.messages || optimisticHistory);
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : "Unable to send chat message.",
+      );
+      setChatMessages(optimisticHistory);
+    } finally {
+      setIsSendingChat(false);
+    }
+  }, [chatInput, chatMessages]);
 
   const feedContent = useMemo(() => {
     if (isLoadingFeed) return <LoadingBlock />;
@@ -594,6 +665,70 @@ export default function Home() {
             {thesesContent}
           </ColumnShell>
         </div>
+
+        <section className="rounded-3xl bg-white/80 p-6 shadow-sm ring-1 ring-slate-200 backdrop-blur">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.14em] text-emerald-700">
+                  Chat
+                </p>
+                <p className="text-sm text-slate-600">
+                  Ask follow-ups or collaborate with the assistant.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                {chatError ? (
+                  <p className="text-sm font-semibold text-rose-700">
+                    {chatError}
+                  </p>
+                ) : null}
+                <button
+                  className="text-sm font-semibold text-slate-500 hover:text-slate-700 disabled:text-slate-300"
+                  onClick={() => {
+                    setChatMessages([]);
+                    setChatError(null);
+                  }}
+                  disabled={isSendingChat || chatMessages.length === 0}
+                >
+                  Clear chat
+                </button>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-[1fr]">
+              <div className="max-h-80 overflow-y-auto rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-3 space-y-4">
+                {chatMessages.length ? (
+                  chatMessages.map((msg, idx) => (
+                  <ChatMessageRow key={idx} message={msg} />
+                ))
+              ) : (
+                <p className="text-sm text-slate-500">
+                  No messages yet. Start a chat below.
+                </p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <textarea
+                className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200"
+                rows={3}
+                placeholder="Type a message..."
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+              />
+              <div className="flex items-center justify-between">
+                <button
+                  className="inline-flex items-center justify-center rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+                  onClick={handleSendChat}
+                  disabled={isSendingChat || !chatInput.trim()}
+                >
+                  {isSendingChat ? "Sending..." : "Send"}
+                </button>
+                <p className="text-xs text-slate-500">
+                  Endpoint: /webhook/chat
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );
